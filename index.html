@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f7fc">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Steal the Line</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #262a40;
+    --muted: #7c8099;
+    --glass: rgba(255,255,255,.72);
+    --glass-edge: rgba(255,255,255,.95);
+    --soft: #e7e9fb;
+    --violet: #7b61ff;
+    --violet-soft: #ece8ff;
+    --shadow: 0 10px 30px rgba(70,80,150,.07);
+    --radius: 24px;
+  }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: #f6f7fc;
+    color: var(--ink);
+    font: 16px/1.5 Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; user-select: none; touch-action: manipulation; }
+  button:active { transform: scale(.97); }
+
+  /* App shell: airy white-to-periwinkle wash, scrolling content, floating tab bar */
+  .phone {
+    display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+    background:
+      radial-gradient(120% 50% at 50% 0%, #fff 0%, transparent 70%),
+      linear-gradient(180deg, #f6f7fc 0%, #e3e7fa 60%, #eee4fb 100%);
+  }
+  main {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: calc(env(safe-area-inset-top) + 12px) 20px 32px;
+  }
+
+  /* Desktop is not the target: just show the app in a phone-sized frame */
+  @media (min-width: 600px) {
+    body { background: #dfe3f3; display: grid; place-items: center; }
+    .phone { width: 390px; height: min(844px, 96vh); border-radius: 44px; box-shadow: 0 30px 80px rgba(70,80,150,.18); }
+  }
+
+  /* Floating glass pill header */
+  header {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 10px 10px 18px; margin-bottom: 36px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--glass-edge);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; letter-spacing: .02em; }
+  .logo svg { width: 18px; height: 18px; fill: var(--violet); }
+  .head-actions { display: flex; gap: 6px; }
+  .icon-btn { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .icon-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .icon-btn.on { color: var(--ink); background: var(--soft); }
+  .avatar { width: 38px; height: 38px; color: var(--ink); border-radius: 50%; display: grid; place-items: center; background: var(--soft); font-size: 13px; font-weight: 600; }
+
+  .eyebrow { text-align: center; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+  h1 { text-align: center; font-weight: 300; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; margin-bottom: 12px; }
+  h2 { font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 36px 0 14px; }
+  .sub { text-align: center; color: var(--muted); font-weight: 300; margin: 0 auto 28px; max-width: 280px; }
+
+  .search {
+    width: 100%; padding: 15px 20px; border: 1px solid var(--glass-edge); border-radius: 999px;
+    background: var(--glass); font: inherit; font-size: 16px; /* 16px stops iOS zoom-on-focus */
+    color: var(--ink); outline: none; box-shadow: var(--shadow);
+  }
+  .search::placeholder { color: var(--muted); font-weight: 300; }
+  .search:focus { border-color: var(--violet); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* Swipeable single row on Discover */
+  .chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 0 20px 4px; scrollbar-width: none; }
+  .chips.scroll::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto; min-height: 40px; padding: 8px 18px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--glass-edge); font-size: 14px; transition: background .15s, color .15s;
+  }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  .card {
+    background: var(--glass); border: 1px solid var(--glass-edge); border-radius: var(--radius);
+    padding: 24px; margin-bottom: 14px; box-shadow: var(--shadow);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .quote { font-weight: 300; font-size: 20px; line-height: 1.4; letter-spacing: -.01em; margin-bottom: 18px; }
+  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); }
+  .worked { color: var(--violet); font-weight: 500; }
+  .save { font-size: 13px; font-weight: 500; min-height: 36px; padding: 6px 16px; border-radius: 999px; background: var(--soft); }
+  .save.on { background: var(--violet-soft); color: var(--violet); }
+
+  .empty { text-align: center; color: var(--muted); font-weight: 300; padding: 48px 0; }
+
+  /* Steal One */
+  .steal-card { padding: 48px 28px; text-align: center; }
+  .steal-card .quote { font-size: 28px; line-height: 1.3; margin-bottom: 20px; }
+  .by { color: var(--muted); font-size: 13px; }
+  .actions { display: flex; gap: 10px; margin-top: 20px; }
+  .btn { flex: 1; min-height: 52px; padding: 14px 24px; border-radius: 999px; font-weight: 500; font-size: 15px; background: var(--soft); }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .reactions { margin-top: 12px; }
+  .thanks { color: var(--violet); text-align: center; margin-top: 16px; font-weight: 500; }
+
+  /* Add */
+  textarea {
+    width: 100%; min-height: 160px; padding: 22px; border: 1px solid var(--glass-edge); border-radius: var(--radius);
+    background: var(--glass); font: 300 22px/1.4 Inter, sans-serif; color: var(--ink); resize: none; outline: none; box-shadow: var(--shadow);
+  }
+  textarea::placeholder { color: var(--muted); }
+  textarea:focus { border-color: var(--violet); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 32px; }
+  .row .btn { flex: 0 0 auto; }
+  .toggle { display: flex; background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 999px; padding: 4px; }
+  .toggle button { min-height: 40px; padding: 6px 14px; border-radius: 999px; font-size: 14px; color: var(--muted); }
+  .toggle button.on { background: var(--ink); color: #fff; }
+
+  /* Profile */
+  .me { text-align: center; margin-bottom: 28px; }
+  .me .avatar { width: 72px; height: 72px; margin: 0 auto 14px; font-size: 26px; font-weight: 300; }
+  .me .handle { color: var(--muted); font-size: 14px; margin-top: -6px; }
+  .stats { display: flex; justify-content: center; gap: 28px; margin-top: 20px; font-size: 13px; color: var(--muted); }
+  .stats b { display: block; font-size: 22px; font-weight: 300; color: var(--ink); }
+  .me .btn { width: 100%; margin-top: 24px; }
+
+  section { display: none; animation: in .3s ease; }
+  section.on { display: block; }
+  @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+</style>
+</head>
+<body>
+<div class="phone">
+<main id="main">
+  <header>
+    <button class="logo" data-tab="steal" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M5 5h6v6c0 4-2 7-6 8v-3c2-1 3-3 3-5H5zM13 5h6v6c0 4-2 7-6 8v-3c2-1 3-3 3-5h-3z"/></svg>STEAL THE LINE</button>
+    <div class="head-actions">
+      <button class="icon-btn" data-tab="discover" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
+      <button class="avatar" data-tab="profile" aria-label="Profile">S</button>
+    </div>
+  </header>
+
+  <!-- Discover -->
+  <section id="discover">
+    <p class="eyebrow">Discover</p>
+    <h1>What do you want them to feel?</h1>
+    <p class="sub">Lines real people tried, and how they landed.</p>
+    <input class="search" id="q" placeholder="Search &ldquo;first date&rdquo;, &ldquo;grandma&rdquo;&hellip;">
+    <h2>Feeling</h2>
+    <div class="chips scroll" id="feelings"></div>
+    <h2 id="listTitle">Popular this week</h2>
+    <div id="list"></div>
+  </section>
+
+  <!-- Steal One -->
+  <section id="steal" class="on">
+    <p class="eyebrow">Random pick</p>
+    <h1>Steal one.</h1>
+    <p class="sub">Something worth saying, from someone who said it.</p>
+    <div class="card steal-card">
+      <p class="quote" id="stealQuote"></p>
+      <p class="by" id="stealBy"></p>
+    </div>
+    <div class="actions">
+      <button class="btn" id="stealSave">Save</button>
+      <button class="btn primary" id="another">Another</button>
+    </div>
+    <div class="reactions">
+      <h2>Used it? How did it go?</h2>
+      <div class="chips" id="reactions"></div>
+      <p class="thanks" id="thanks" hidden>Thanks. That helps the next person.</p>
+    </div>
+  </section>
+
+  <!-- Add -->
+  <section id="add">
+    <p class="eyebrow">New line</p>
+    <h1>Said something good?</h1>
+    <p class="sub">Write it down before you forget.</p>
+    <textarea id="newLine" placeholder="What did you say?"></textarea>
+    <h2>It's a&hellip;</h2>
+    <div class="chips" id="types"></div>
+    <div class="row">
+      <div class="toggle" id="vis">
+        <button class="on" data-v="private">Just me</button>
+        <button data-v="public">Everyone</button>
+      </div>
+      <button class="btn primary" id="saveNew">Keep it</button>
+    </div>
+  </section>
+
+  <!-- Profile: your lines, saved lines, add -->
+  <section id="profile">
+    <div class="me">
+      <div class="avatar">S</div>
+      <h1>Sam</h1>
+      <p class="handle">@sam</p>
+      <div class="stats"><div><b id="nMine">0</b>written</div><div><b id="nSaved">0</b>saved</div><div><b>22</b>tries</div></div>
+      <button class="btn primary" data-tab="add">+ Add a line</button>
+    </div>
+    <h2>Yours</h2>
+    <div id="mineList"></div>
+    <h2>Saved</h2>
+    <div id="savedList"></div>
+  </section>
+</main>
+
+</div>
+
+<script>
+const feelings = ["Laugh", "Blush", "Think", "Feel special", "Open up", "Break the ice"];
+const types = ["Question", "Joke", "Compliment", "Comeback", "Icebreaker"];
+const reactions = ["They laughed", "They blushed", "Started a real talk", "Neutral", "Didn't work"];
+
+let lines = [
+  { text: "If you could only eat at one restaurant for the rest of your life, where are we going?", by: "maya_k", feel: ["Laugh", "Break the ice"], uses: 41, worked: 82 },
+  { text: "You have the kind of laugh that makes strangers turn around and smile.", by: "dev.writes", feel: ["Blush", "Feel special"], uses: 27, worked: 89 },
+  { text: "Grandpa, what's something you did at my age that you never told Mom about?", by: "riya", feel: ["Open up", "Laugh"], uses: 63, worked: 94 },
+  { text: "What's a hill you would genuinely die on?", by: "tomasz", feel: ["Think", "Laugh"], uses: 58, worked: 76 },
+  { text: "I'd say you're out of my league, but I don't really follow sports.", by: "jules", feel: ["Laugh", "Blush"], uses: 19, worked: 63 },
+  { text: "What's something you changed your mind about in the last year?", by: "nora.b", feel: ["Think", "Open up"], uses: 34, worked: 88 },
+  { text: "Okay, everyone gets one: worst haircut of your life. Go.", by: "sam", feel: ["Break the ice", "Laugh"], uses: 22, worked: 91 },
+];
+const saved = new Set([2, 5]);
+let feel = null, current = 0;
+
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function card(l, i) {
+  const stats = l.uses ? `<span>${l.uses} tried · <span class="worked">${l.worked}% landed</span></span>` : `<span>${l.private ? "Only you" : "New"}</span>`;
+  return `<div class="card">
+    <p class="quote">${esc(l.text)}</p>
+    <div class="meta">${stats}
+      <button class="save ${saved.has(i) ? "on" : ""}" data-save="${i}">${saved.has(i) ? "Saved" : "Save"}</button>
+    </div></div>`;
+}
+
+function renderList() {
+  const q = $("q").value.toLowerCase();
+  const shown = lines.map((l, i) => [l, i]).filter(([l]) =>
+    !l.private && (!feel || l.feel.includes(feel)) && l.text.toLowerCase().includes(q));
+  $("listTitle").textContent = feel ? `Makes them ${feel.toLowerCase()}` : "Popular this week";
+  $("list").innerHTML = shown.map(([l, i]) => card(l, i)).join("") || `<p class="empty">Nothing yet. Be the first to add one.</p>`;
+}
+
+function renderProfile() {
+  const all = lines.map((l, i) => [l, i]);
+  const mine = all.filter(([l]) => l.mine || l.by === "sam");
+  const kept = all.filter(([, i]) => saved.has(i));
+  $("nMine").textContent = mine.length;
+  $("nSaved").textContent = kept.length;
+  $("mineList").innerHTML = mine.map(([l, i]) => card(l, i)).join("") || `<p class="empty">Nothing written yet.</p>`;
+  $("savedList").innerHTML = kept.map(([l, i]) => card(l, i)).join("") || `<p class="empty">Nothing saved yet.</p>`;
+}
+
+function renderSteal() {
+  const l = lines[current];
+  $("stealQuote").textContent = l.text;
+  $("stealBy").textContent = `from @${l.by}`;
+  $("stealSave").textContent = saved.has(current) ? "Saved" : "Save";
+  $("thanks").hidden = true;
+  document.querySelectorAll("#reactions .chip").forEach(c => c.classList.remove("on"));
+}
+
+function chips(el, items, onPick, single = true) {
+  $(el).innerHTML = items.map(t => `<button class="chip">${t}</button>`).join("");
+  $(el).onclick = e => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    const was = b.classList.contains("on");
+    if (single) $(el).querySelectorAll(".chip").forEach(c => c.classList.remove("on"));
+    b.classList.toggle("on", !was);
+    onPick(was ? null : b.textContent);
+  };
+}
+
+chips("feelings", feelings, f => { feel = f; renderList(); });
+chips("types", types, () => {});
+chips("reactions", reactions, r => { $("thanks").hidden = !r; });
+
+$("q").oninput = renderList;
+$("another").onclick = () => {
+  const pool = lines.map((l, i) => i).filter(i => !lines[i].private && i !== current);
+  current = pool[Math.floor(Math.random() * pool.length)];
+  renderSteal();
+};
+$("stealSave").onclick = () => { saved.has(current) ? saved.delete(current) : saved.add(current); renderSteal(); };
+
+document.addEventListener("click", e => {
+  const s = e.target.closest("[data-save]");
+  if (s) { const i = +s.dataset.save; saved.has(i) ? saved.delete(i) : saved.add(i); renderList(); renderProfile(); }
+  const t = e.target.closest("[data-tab]");
+  if (t) go(t.dataset.tab);
+});
+
+$("vis").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  $("vis").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+};
+$("saveNew").onclick = () => {
+  const text = $("newLine").value.trim(); if (!text) return $("newLine").focus();
+  const isPrivate = $("vis").querySelector(".on").dataset.v === "private";
+  lines.push({ text, by: "sam", feel: [], uses: 0, private: isPrivate, mine: true });
+  $("newLine").value = "";
+  go("profile");
+};
+
+function go(tab) {
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === tab));
+  document.querySelectorAll("header [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  renderList(); renderProfile();
+  if (tab === "steal") renderSteal();
+  if (tab === "discover") $("q").focus();
+  $("main").scrollTop = 0;
+}
+
+renderSteal();
+</script>
+</body>
+</html>
