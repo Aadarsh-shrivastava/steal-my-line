@@ -6,7 +6,13 @@ const Icon = {
   bookmark: <svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z" /></svg>,
   x: <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>,
   heart: <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z" /></svg>,
+  sliders: <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>,
+  plus: <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>,
+  smile: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></svg>,
+  down: <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>,
   back: <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>,
+  edit: <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>,
+  trash: <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" /></svg>,
 }
 const Logo = () => (
   <svg className="mark" viewBox="0 0 24 24"><path d="M5 5h6v6c0 4-2 7-6 8v-3c2-1 3-3 3-5H5zM13 5h6v6c0 4-2 7-6 8v-3c2-1 3-3 3-5h-3z" /></svg>
@@ -19,11 +25,20 @@ export default function App() {
   const [screen, setScreen] = useState(onboarded() ? { name: 'home' } : { name: 'onboarding' })
   const [saving, setSaving] = useState(null) // line being filed into a collection
   const [cols, setCols] = useState([])
+  const [user, setUser] = useState(null)
+  const [authing, setAuthing] = useState(false)
   const refresh = () => api.collections().then(setCols)
-  useEffect(() => { refresh() }, [])
+  useEffect(() => { api.me().then(setUser).catch(() => setUser(null)) }, [])
+  useEffect(() => { if (user) refresh() }, [user])
 
   const go = (name, extra) => setScreen({ name, ...extra })
-  const props = { go, cols, refresh, onSave: setSaving }
+  const askLogin = () => setAuthing(true)
+  const openUser = by => by === user?.handle ? go('profile') : go('profile', { by, from: screen })
+  const back = () => screen.from ? setScreen(screen.from) : go(screen.name === 'add' ? 'profile' : 'home')
+  const logout = async () => { await api.logout(); setUser(null); setCols([]); go('home') }
+  const openLine = l => go('line', { id: l.id, from: screen })
+  const props = { go, back, cols, refresh, onSave: l => user ? setSaving(l) : askLogin(), openUser, openLine, user, askLogin, screen }
+  const ownProfile = screen.name === 'profile' && !screen.by
 
   if (screen.name === 'onboarding') return <Onboarding done={() => { try { localStorage.setItem(seenKey, '1') } catch { /* ignore */ } go('home') }} />
 
@@ -32,19 +47,22 @@ export default function App() {
       <header>
         {screen.name === 'home'
           ? <button className="logo" onClick={() => go('home')}><Logo />STEAL THE LINE</button>
-          : <button className="icon-btn" onClick={() => go(screen.name === 'collection' || screen.name === 'add' ? 'profile' : 'home')} aria-label="Back">{Icon.back}</button>}
+          : <button className="icon-btn" onClick={back} aria-label="Back">{Icon.back}</button>}
         <div className="head-actions">
-          <button className={`icon-btn ${screen.name === 'discover' ? 'on' : ''}`} onClick={() => go('discover')} aria-label="Search">{Icon.search}</button>
-          <button className="avatar" onClick={() => go('profile')} aria-label="Profile">S</button>
+          {!ownProfile && (user
+            ? <button className="avatar" onClick={() => go('profile')} aria-label="Profile">{user.handle[0].toUpperCase()}</button>
+            : <button className="login" onClick={askLogin}>Log in</button>)}
         </div>
       </header>
       <main>
         {screen.name === 'home' && <Home {...props} />}
         {screen.name === 'discover' && <Discover {...props} />}
-        {screen.name === 'profile' && <Profile {...props} />}
-        {screen.name === 'collection' && <Collection {...props} id={screen.id} />}
-        {screen.name === 'add' && <Add {...props} />}
+        {screen.name === 'profile' && (screen.by || user) && <Profile key={screen.by || user.handle} {...props} by={screen.by} logout={logout} />}
+        {screen.name === 'collection' && <Collection key={screen.id} {...props} id={screen.id} />}
+        {screen.name === 'add' && <Add {...props} line={screen.line} />}
+        {screen.name === 'line' && <Line key={screen.id} {...props} id={screen.id} />}
       </main>
+      {authing && <AuthSheet close={() => setAuthing(false)} done={u => { setUser(u); setAuthing(false) }} />}
       {saving && <SaveSheet line={saving} cols={cols} refresh={refresh} close={() => setSaving(null)} />}
     </div>
   )
@@ -68,68 +86,137 @@ function Onboarding({ done }) {
 }
 
 /* Home: one card, swipe right = save to "Saved", left = skip */
-function Home({ cols, refresh, onSave }) {
+const filterDefs = {
+  feel: ['Make them', api.feelings],
+  who: ['Talking to', api.audiences],
+  type: ['Type', api.types],
+}
+
+function Home({ go, cols, refresh, onSave, openUser, openLine, user, askLogin }) {
   const [line, setLine] = useState(null)
-  const [fling, setFling] = useState(0)
   const [reaction, setReaction] = useState(null)
+  const [counts, setCounts] = useState({})
+  const [reacting, setReacting] = useState(false)
+  const [filters, setFilters] = useState({ feel: null, who: null, type: null })
+  const [picking, setPicking] = useState(false)
   const seen = useRef([])
 
-  const next = async () => {
-    const l = await api.randomLine(seen.current)
+  const next = async (f = filters) => {
+    const l = await api.randomLine(seen.current, f)
+    setLine(l); setReacting(false)
+    if (!l) return
     seen.current = seen.current.length >= 50 ? [l.id] : [...seen.current, l.id]
-    setLine(l); setFling(0); setReaction(api.myReaction(l.id))
+    setReaction(l.mine); setCounts(l.counts)
   }
   useEffect(() => { next() }, [])
+  const applyFilters = f => { setFilters(f); setPicking(false); next(f) }
 
   const swiped = async dir => {
-    if (dir > 0) {
+    if (dir > 0 && !user) askLogin()
+    else if (dir > 0) {
       const box = cols.find(c => c.name === 'Saved') || cols[0] || await api.createCollection('Saved')
       await api.toggleInCollection(box.id, line.id, true)
       refresh()
     }
     next()
   }
-  const pick = r => { const v = r === reaction ? null : r; setReaction(v); api.react(line.id, v) }
+  const pick = async r => {
+    const v = r === reaction ? null : r
+    setReaction(v); setReacting(false)
+    setCounts((await api.react(line.id, v)).counts)
+  }
+  const mine = api.reactions.find(r => r.key === reaction)
 
-  if (!line) return null
+  const active = Object.values(filters).filter(Boolean).length
+  const dock = (
+    <div className="filter-dock">
+      <button className={`icon-btn dock-btn ${active ? 'on' : ''}`} onClick={() => setPicking(true)} aria-label="Filters">
+        {Icon.sliders}{active > 0 && <span className="badge">{active}</span>}
+      </button>
+      <button className="icon-btn dock-btn" onClick={() => go('discover')} aria-label="Search">{Icon.search}</button>
+    </div>
+  )
+  const sheet = picking && <FilterSheet value={filters} apply={applyFilters} close={() => setPicking(false)} />
+
+  if (!line) return (
+    <section className="home">
+      <div className="home-body"><p className="empty">{active ? <>Nothing for that combo yet.<br />Try loosening a filter.</> : <>No lines yet.<br />Add the first one from your profile.</>}</p></div>
+      {dock}{sheet}
+    </section>
+  )
   const inAny = cols.some(c => c.items.includes(line.id))
   return (
     <section className="home">
-      <SwipeCard key={line.id} fling={fling} onSwipe={swiped}>
+      <div className="home-body">
+      <SwipeCard key={line.id} onSwipe={swiped} onTap={() => openLine(line)}>
         <p className="quote">{line.text}</p>
-        <p className="by">@{line.by} · {line.uses} tried · <span className="worked">{line.worked}% landed</span></p>
+        <button className="by" onClick={() => openUser(line.by)}>@{line.by}</button>
+        <div className="counts">
+          {api.reactions.filter(r => counts[r.key]).map(r =>
+            <span key={r.key} className={reaction === r.key ? 'on' : ''} title={r.label}>{r.emoji} {counts[r.key]}</span>)}
+        </div>
       </SwipeCard>
 
-      <div className="swipe-actions">
-        <button className="round" onClick={() => setFling(-1)} aria-label="Skip">{Icon.x}</button>
-        <button className={`round small ${inAny ? 'on' : ''}`} onClick={() => onSave(line)} aria-label="Add to collection">{Icon.bookmark}</button>
-        <button className="round" onClick={() => setFling(1)} aria-label="Save">{Icon.heart}</button>
+      <div className="card-actions">
+        <button className={`action ${inAny ? 'on' : ''}`} onClick={() => onSave(line)}>{Icon.bookmark}{inAny ? 'Saved' : 'Save'}</button>
+        <div className="react-wrap">
+          {reacting && <>
+            <div className="popover-scrim" onClick={() => setReacting(false)} />
+            <div className="emoji-pop">
+              {api.reactions.map(r => <button key={r.key} className={reaction === r.key ? 'on' : ''} onClick={() => pick(r.key)} aria-label={r.label} title={r.label}>{r.emoji}</button>)}
+            </div>
+          </>}
+          <button className={`action ${mine ? 'on' : ''}`} onClick={() => user ? setReacting(!reacting) : askLogin()}>
+            {mine ? <span className="emoji">{mine.emoji}</span> : Icon.smile}{mine ? mine.label : 'How did it go?'}
+          </button>
+        </div>
       </div>
-
-      <p className="used-label">Used it?</p>
-      <div className="chips mini">
-        {api.reactions.map(r => <button key={r} className={`chip ${reaction === r ? 'on' : ''}`} onClick={() => pick(r)}>{r}</button>)}
       </div>
+      {dock}{sheet}
     </section>
   )
 }
 
-function SwipeCard({ children, onSwipe, fling }) {
+function FilterSheet({ value, apply, close }) {
+  const [draft, setDraft] = useState(value)
+  const toggle = (key, o) => setDraft({ ...draft, [key]: draft[key] === o ? null : o })
+  return (
+    <div className="scrim" onClick={close}>
+      <div className="sheet" onClick={e => e.stopPropagation()}>
+        <div className="grip" />
+        {Object.entries(filterDefs).map(([key, [label, options]]) => (
+          <div key={key}>
+            <h2>{label}</h2>
+            <div className="chips">
+              {options.map(o => <button key={o} className={`chip ${draft[key] === o ? 'on' : ''}`} onClick={() => toggle(key, o)}>{o}</button>)}
+            </div>
+          </div>
+        ))}
+        <div className="sheet-actions">
+          <button className="btn" onClick={() => apply({ feel: null, who: null, type: null })}>Clear</button>
+          <button className="btn primary" onClick={() => apply(draft)}>Show lines</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SwipeCard({ children, onSwipe, onTap }) {
   const [dx, setDx] = useState(0)
   const [out, setOut] = useState(0)
   const [dragging, setDragging] = useState(false)
   const start = useRef(null)
 
   const throwOut = dir => { setOut(dir); setTimeout(() => onSwipe(dir), 220) }
-  useEffect(() => { if (fling) throwOut(fling) }, [fling]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const down = e => { start.current = e.clientX; setDragging(true); e.currentTarget.setPointerCapture(e.pointerId) }
+  const down = e => { if (e.target.closest('button')) return; start.current = e.clientX; setDragging(true); e.currentTarget.setPointerCapture(e.pointerId) }
   const move = e => { if (start.current !== null) setDx(e.clientX - start.current) }
   const up = () => {
+    if (start.current === null) return
     start.current = null
     setDragging(false)
     if (Math.abs(dx) > 90) throwOut(Math.sign(dx))
-    else setDx(0)
+    else { if (Math.abs(dx) < 5) onTap(); setDx(0) }
   }
 
   const x = out ? out * 600 : dx
@@ -146,13 +233,14 @@ function SwipeCard({ children, onSwipe, fling }) {
   )
 }
 
-function LineCard({ line, cols, onSave, onRemove }) {
+function LineCard({ line, cols, onSave, onRemove, openUser, onOpen, onVisibility }) {
   const inAny = cols.some(c => c.items.includes(line.id))
   return (
-    <div className="card">
+    <div className="card tappable" onClick={e => !e.target.closest('button') && onOpen()}>
       <p className="quote">{line.text}</p>
       <div className="meta">
-        <span>@{line.by}{line.uses ? <> · <span className="worked">{line.worked}% landed</span></> : line.visibility === 'private' ? ' · only you' : ''}</span>
+        <span><button className="by" onClick={() => openUser(line.by)}>@{line.by}</button>{line.uses > 0 && <> · <span className="worked">{line.worked}% landed</span></>}</span>
+        {onVisibility && <VisibilityPill value={line.visibility} onClick={onVisibility} />}
         {onRemove
           ? <button className="pill" onClick={onRemove}>Remove</button>
           : <button className={`icon-btn ${inAny ? 'on' : ''}`} onClick={() => onSave(line)} aria-label="Add to collection">{Icon.bookmark}</button>}
@@ -161,7 +249,7 @@ function LineCard({ line, cols, onSave, onRemove }) {
   )
 }
 
-function Discover({ cols, onSave }) {
+function Discover({ cols, onSave, openUser, openLine }) {
   const [q, setQ] = useState('')
   const [feel, setFeel] = useState(null)
   const [results, setResults] = useState([])
@@ -174,72 +262,114 @@ function Discover({ cols, onSave }) {
         {api.feelings.map(f => <button key={f} className={`chip ${feel === f ? 'on' : ''}`} onClick={() => setFeel(feel === f ? null : f)}>{f}</button>)}
       </div>
       <h2>{feel ? `Makes them ${feel.toLowerCase()}` : 'Popular'}</h2>
-      {results.map(l => <LineCard key={l.id} line={l} cols={cols} onSave={onSave} />)}
+      {results.map(l => <LineCard key={l.id} line={l} openUser={openUser} onOpen={() => openLine(l)} cols={cols} onSave={onSave} />)}
       {!results.length && <p className="empty">Nothing yet. Be the first to add one.</p>}
     </section>
   )
 }
 
-function Profile({ go, cols, onSave, refresh }) {
-  const [mine, setMine] = useState([])
-  useEffect(() => { api.myLines().then(setMine) }, [])
+function Profile({ go, cols, onSave, refresh, openUser, openLine, user, screen, by, logout }) {
+  const handle = by || user.handle
+  const [p, setP] = useState(null)
+  const load = () => api.profile(handle).then(setP)
+  useEffect(() => { load() }, [handle])
   const newCol = async () => {
     const name = prompt('Collection name')?.trim()
     if (name) { await api.createCollection(name); refresh() }
   }
+  const flip = async l => { await api.updateLine(l.id, { visibility: l.visibility === 'public' ? 'private' : 'public' }); load() }
+  if (!p) return null
+  const { stats } = p
+  const boards = by ? p.collections : cols
 
   return (
     <section>
       <div className="me">
-        <div className="avatar big">S</div>
-        <h1>Sam</h1>
-        <p className="handle">@{api.me}</p>
-        <button className="btn primary" onClick={() => go('add')}>+ Add a line</button>
+        <div className="avatar big">{handle[0].toUpperCase()}</div>
+        <p className="handle">@{handle}</p>
+        {!by && <button className="link" onClick={logout}>Log out</button>}
+        <div className="stats">
+          <div><b>{stats.lines}</b>{stats.lines === 1 ? "line" : "lines"}</div>
+          <div><b>{stats.saves}</b>saves</div>
+          <div><b>{stats.reactions}</b>reactions</div>
+        </div>
       </div>
+      {stats.reactions > 0 && <GoodAt breakdown={stats.breakdown} total={stats.reactions} />}
 
-      <div className="section-head"><h2>Collections</h2><button className="link" onClick={newCol}>+ New</button></div>
-      <div className="boards">
-        {cols.map(c => (
-          <button key={c.id} className="board" onClick={() => go('collection', { id: c.id })}>
-            <p className="board-peek">{c.lines[0]?.text || 'Empty'}</p>
-            <div><b>{c.name}</b><span>{c.lines.length} {c.lines.length === 1 ? "line" : "lines"}</span></div>
-          </button>
-        ))}
-      </div>
+      {(!by || boards.length > 0) && <>
+        <div className="section-head"><h2>Collections</h2>{!by && <button className="link" onClick={newCol}>+ New</button>}</div>
+        <div className="boards">
+          {boards.map(c => (
+            <button key={c.id} className="board" onClick={() => go('collection', { id: c.id, from: screen })}>
+              <p className="board-peek">{c.lines[0]?.text || 'Empty'}</p>
+              <div><b>{c.name}</b><span>{c.lines.length} {c.lines.length === 1 ? "line" : "lines"}{c.visibility === 'private' && ' · only you'}</span></div>
+            </button>
+          ))}
+        </div>
+      </>}
 
-      <h2>Yours</h2>
-      {mine.map(l => <LineCard key={l.id} line={l} cols={cols} onSave={onSave} />)}
-      {!mine.length && <p className="empty">Nothing written yet.</p>}
+      <h2>{by ? 'Lines' : 'Yours'}</h2>
+      {p.lines.map(l => <LineCard key={l.id} line={l} openUser={openUser} onOpen={() => openLine(l)} cols={cols} onSave={onSave} onVisibility={!by ? () => flip(l) : null} />)}
+      {!p.lines.length && <p className="empty">Nothing written yet.</p>}
+      {!by && <button className="fab" onClick={() => go('add')} aria-label="Add a line">{Icon.plus}</button>}
     </section>
   )
 }
 
-function Collection({ id, cols, refresh }) {
-  const c = cols.find(c => c.id === id)
+function VisibilityPill({ value, onClick }) {
+  return <button className={`pill vis ${value}`} onClick={onClick}>{value === 'public' ? 'Everyone' : 'Only you'}</button>
+}
+
+const goodAt = { laughed: 'making people laugh', blushed: 'making people blush', think: 'making people think' }
+
+/* What this person's lines tend to get: top positive reaction + split bar */
+function GoodAt({ breakdown, total }) {
+  const list = api.reactions.filter(r => breakdown[r.key]).map(r => ({ ...r, pct: Math.round(breakdown[r.key] / total * 100) }))
+  const top = list.filter(r => goodAt[r.key]).sort((a, b) => b.pct - a.pct)[0]
+  return (
+    <div className="card good-at">
+      {top && <p>Good at <b>{goodAt[top.key]}</b> {top.emoji}</p>}
+      <div className="bar">{list.map(r => <span key={r.key} className={`seg-${r.key}`} style={{ flex: r.pct }} />)}</div>
+      <div className="legend">{list.map(r => <span key={r.key}><i className={`seg-${r.key}`} />{r.emoji} {r.pct}%</span>)}</div>
+    </div>
+  )
+}
+
+function Collection({ id, cols, refresh, openUser, onSave, user, openLine }) {
+  const [c, setC] = useState(null)
+  const load = () => api.collection(id).then(setC).catch(() => setC(false))
+  useEffect(() => { load() }, [id])
+  if (c === false) return <p className="empty">This collection is private or gone.</p>
   if (!c) return null
+  const own = c.by === user?.handle
+  const change = async fn => { await fn; load(); refresh() }
   return (
     <section>
       <h1>{c.name}</h1>
-      <p className="sub">{c.lines.length} {c.lines.length === 1 ? "line" : "lines"}</p>
-      {c.lines.map(l => <LineCard key={l.id} line={l} cols={cols} onRemove={async () => { await api.toggleInCollection(c.id, l.id, false); refresh() }} />)}
+      <p className="sub">
+        {c.lines.length} {c.lines.length === 1 ? "line" : "lines"}{!own && <> · by <button className="by" onClick={() => openUser(c.by)}>@{c.by}</button></>}
+      </p>
+      {own && <div className="center"><VisibilityPill value={c.visibility} onClick={() => change(api.updateCollection(c.id, { visibility: c.visibility === 'public' ? 'private' : 'public' }))} /></div>}
+      {c.lines.map(l => <LineCard key={l.id} line={l} openUser={openUser} onOpen={() => openLine(l)} cols={cols} onSave={onSave}
+        onRemove={own ? () => change(api.toggleInCollection(c.id, l.id, false)) : null} />)}
       {!c.lines.length && <p className="empty">Swipe right on a line or tap the bookmark to add it here.</p>}
     </section>
   )
 }
 
-function Add({ go }) {
-  const [text, setText] = useState('')
-  const [type, setType] = useState(null)
-  const [visibility, setVisibility] = useState('private')
+function Add({ go, back, line }) {
+  const [text, setText] = useState(line?.text || '')
+  const [type, setType] = useState(line?.type || null)
+  const [visibility, setVisibility] = useState(line?.visibility || 'private')
   const submit = async () => {
     if (!text.trim()) return
-    await api.createLine({ text: text.trim(), type, visibility })
-    go('profile')
+    if (line) { await api.updateLine(line.id, { text: text.trim(), type, visibility }); back() }
+    else { await api.createLine({ text: text.trim(), type, visibility }); go('profile') }
   }
   return (
     <section>
-      <h1>Said something good?</h1>
-      <p className="sub">Write it down before you forget.</p>
+      <h1>{line ? 'Edit line' : 'Said something good?'}</h1>
+      {!line && <p className="sub">Write it down before you forget.</p>}
       <textarea autoFocus value={text} onChange={e => setText(e.target.value)} placeholder="What did you say?" maxLength={280} />
       <h2>It's a…</h2>
       <div className="chips">
@@ -250,9 +380,76 @@ function Add({ go }) {
           {[['private', 'Just me'], ['public', 'Everyone']].map(([v, label]) =>
             <button key={v} className={visibility === v ? 'on' : ''} onClick={() => setVisibility(v)}>{label}</button>)}
         </div>
-        <button className="btn primary" onClick={submit} disabled={!text.trim()}>Keep it</button>
+        <button className="btn primary" onClick={submit} disabled={!text.trim()}>{line ? 'Save' : 'Keep it'}</button>
       </div>
     </section>
+  )
+}
+
+/* Full page for one line: reactions, author, and edit/delete for the owner */
+function Line({ id, go, back, screen, cols, user, askLogin, onSave, openUser }) {
+  const [l, setL] = useState(null)
+  useEffect(() => { api.line(id).then(setL).catch(() => setL(false)) }, [id])
+  if (l === false) return <p className="empty">This line is private or gone.</p>
+  if (!l) return null
+  const own = l.by === user?.handle
+  const inAny = cols.some(c => c.items.includes(l.id))
+  const pick = async r => { if (!user) return askLogin(); setL(await api.react(l.id, l.mine === r ? null : r)) }
+  const remove = async () => { if (confirm('Delete this line? This cannot be undone.')) { await api.deleteLine(l.id); back() } }
+  return (
+    <section>
+      <div className="card line-full">
+        {l.type && <p className="eyebrow">{l.type}</p>}
+        <p className="quote">{l.text}</p>
+        <button className="author" onClick={() => openUser(l.by)}><span className="avatar">{l.by[0].toUpperCase()}</span>@{l.by}</button>
+        {own && <p className="hint">{l.visibility === 'public' ? 'Everyone can see this' : 'Only you can see this'}</p>}
+      </div>
+      <h2>How did it go?</h2>
+      <div className="react-row">
+        {api.reactions.map(r => (
+          <button key={r.key} className={l.mine === r.key ? 'on' : ''} onClick={() => pick(r.key)} aria-label={r.label} aria-pressed={l.mine === r.key} title={r.label}>
+            <span>{r.emoji}</span>{l.counts[r.key] || 0}
+          </button>
+        ))}
+      </div>
+      <div className="card-actions">
+        <button className={`action ${inAny ? 'on' : ''}`} onClick={() => onSave(l)}>{Icon.bookmark}{inAny ? 'Saved' : 'Save'}</button>
+        {own && <button className="action" onClick={() => go('add', { line: l, from: screen })}>{Icon.edit}Edit</button>}
+        {own && <button className="action danger" onClick={remove}>{Icon.trash}Delete</button>}
+      </div>
+    </section>
+  )
+}
+
+/* Only shown when someone tries to save, react or write */
+function AuthSheet({ close, done }) {
+  const [mode, setMode] = useState('login')
+  const [handle, setHandle] = useState('')
+  const [password, setPassword] = useState('')
+  const [err, setErr] = useState('')
+  const submit = async e => {
+    e.preventDefault(); setErr('')
+    const h = handle.trim().replace(/^@/, '')
+    if (!/^[A-Za-z0-9._-]{3,20}$/.test(h)) return setErr('Handle: 3–20 letters, numbers, dots, dashes or underscores. No spaces or @.')
+    if (password.length < 6) return setErr('Password needs at least 6 characters.')
+    try { done(await api.login(mode, h, password)) }
+    catch (x) { setErr(x.message) }
+  }
+  return (
+    <div className="scrim" onClick={close}>
+      <form className="sheet auth" onClick={e => e.stopPropagation()} onSubmit={submit}>
+        <div className="grip" />
+        <h2>{mode === 'login' ? 'Log in to save' : 'Make an account'}</h2>
+        <p className="hint">Browsing is free. You only need an account to save, react or write.</p>
+        <input value={handle} onChange={e => setHandle(e.target.value)} placeholder="Handle" autoCapitalize="none" autoComplete="username" autoFocus />
+        <input value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+        {err && <p className="error">{err}</p>}
+        <button className="btn primary full" disabled={!handle.trim() || !password}>{mode === 'login' ? 'Log in' : 'Sign up'}</button>
+        <button type="button" className="link switch" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr('') }}>
+          {mode === 'login' ? 'New here? Make an account' : 'Have an account? Log in'}
+        </button>
+      </form>
+    </div>
   )
 }
 
@@ -273,9 +470,9 @@ function SaveSheet({ line, cols, refresh, close }) {
         <div className="grip" />
         <h2>Save to collection</h2>
         {cols.map(c => (
-          <button key={c.id} className="sheet-row" onClick={() => toggle(c)}>
+          <button key={c.id} className={`sheet-row ${c.items.includes(line.id) ? 'on' : ''}`} onClick={() => toggle(c)} aria-pressed={c.items.includes(line.id)}>
             <span>{c.name}</span>
-            <span className={`check ${c.items.includes(line.id) ? 'on' : ''}`} />
+            {Icon.bookmark}
           </button>
         ))}
         <form onSubmit={create} className="sheet-new">

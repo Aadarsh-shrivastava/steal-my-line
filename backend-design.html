@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Steal the Line Backend</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #2c3050; --muted: #8a8fab; --soft: #eef0fd; --line: #e4e7f6;
+    --violet: #7c66ff; --violet-soft: #efebff; --pink: #c0607e; --pink-soft: #fde9ef;
+    --green: #2f8a63; --green-soft: #e3f5ec;
+    --card: rgba(255,255,255,.85); --shadow: 0 12px 40px rgba(110,120,210,.12);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    color: var(--ink); font: 15px/1.6 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(50% 30% at 0% 20%, rgba(170,190,255,.35), transparent 70%),
+      radial-gradient(50% 30% at 100% 70%, rgba(240,180,240,.3), transparent 70%),
+      linear-gradient(180deg, #fbfbfe 0%, #eef0fc 50%, #f4ecfc 100%);
+    background-attachment: fixed;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 56px 16px 96px; }
+  .eyebrow { font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-weight: 300; font-size: clamp(34px, 6vw, 48px); letter-spacing: -.02em; line-height: 1.1; margin: 10px 0 14px; }
+  h2 { font-weight: 300; font-size: 28px; letter-spacing: -.01em; margin: 64px 0 6px; }
+  h3 { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+  .lede { color: var(--muted); font-weight: 300; font-size: 18px; max-width: 640px; }
+  .sub { color: var(--muted); margin-bottom: 20px; max-width: 680px; }
+  code, .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; }
+  p code, li code, td code { background: var(--soft); padding: 1px 6px; border-radius: 6px; }
+
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  nav.toc a { text-decoration: none; color: var(--ink); font-size: 13px; padding: 6px 14px; border-radius: 999px; background: var(--card); box-shadow: 0 4px 14px rgba(110,120,210,.08); }
+
+  .card { background: var(--card); border-radius: 24px; padding: 22px 24px; box-shadow: var(--shadow); }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+
+  /* Architecture diagram */
+  .arch svg { width: 100%; height: auto; display: block; }
+  .arch text { font-family: Inter, sans-serif; }
+
+  /* Stack */
+  .stack { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+  .stack .card { padding: 18px 20px; }
+  .stack b { display: block; font-weight: 500; font-size: 16px; margin: 2px 0 4px; }
+  .stack p { color: var(--muted); font-size: 13px; }
+
+  /* ERD tables */
+  .tbl { padding: 0; overflow: hidden; }
+  .tbl header { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 18px; background: linear-gradient(135deg, #eef0ff, #f6ecff); }
+  .tbl header b { font-family: "JetBrains Mono", monospace; font-weight: 500; font-size: 14px; }
+  .tbl header span { font-size: 12px; color: var(--muted); }
+  .tbl ul { list-style: none; padding: 8px 0; }
+  .tbl li { display: flex; gap: 8px; align-items: baseline; padding: 4px 18px; font-family: "JetBrains Mono", monospace; font-size: 12.5px; }
+  .tbl li .t { color: var(--muted); margin-left: auto; text-align: right; }
+  .tbl li .k { font-family: Inter, sans-serif; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 6px; }
+  .pk { background: var(--violet-soft); color: var(--violet); }
+  .fk { background: var(--pink-soft); color: var(--pink); }
+  .uq { background: var(--green-soft); color: var(--green); }
+  .tbl .note { padding: 10px 18px 16px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
+
+  .rels { display: grid; gap: 8px; margin-top: 18px; }
+  .rels div { font-size: 14px; }
+  .rels .mono { color: var(--violet); }
+
+  /* API */
+  .api { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .api th { text-align: left; font-size: 11px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 0 12px 10px; }
+  .api td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+  .api td:nth-child(2) { font-family: "JetBrains Mono", monospace; font-size: 12.5px; }
+  .api td:last-child { color: var(--muted); font-size: 13px; }
+  .m { display: inline-block; min-width: 56px; text-align: center; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .GET { background: var(--green-soft); color: var(--green); }
+  .POST { background: var(--violet-soft); color: var(--violet); }
+  .PUT, .PATCH { background: #fff3dc; color: #a06a00; }
+  .DELETE { background: var(--pink-soft); color: var(--pink); }
+  .scroll-x { overflow-x: auto; }
+  .group td { background: transparent; font-size: 11px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-top: 22px; border-top: 0; }
+
+  /* Flows */
+  .flow ol { padding-left: 0; list-style: none; counter-reset: s; display: grid; gap: 10px; margin-top: 12px; }
+  .flow li { counter-increment: s; display: flex; gap: 12px; font-size: 14px; }
+  .flow li::before { content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--violet-soft); color: var(--violet); font-size: 11px; font-weight: 600; margin-top: 1px; }
+
+  pre { background: #fff; border-radius: 16px; padding: 16px 18px; overflow-x: auto; margin-top: 12px; border: 1px solid var(--line); }
+  pre code { font-size: 12px; line-height: 1.6; }
+
+  .rules li { margin: 0 0 10px 18px; font-size: 14px; }
+  .rules b { font-weight: 600; }
+
+  .phases { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .phases .card { padding: 18px; }
+  .phases .n { font-size: 32px; font-weight: 300; color: var(--violet); line-height: 1; }
+  .phases p { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+  .skip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .skip span { font-size: 13px; padding: 4px 12px; border-radius: 999px; background: var(--soft); color: var(--muted); }
+
+  @media (max-width: 600px) {
+    .wrap { padding-top: 36px; }
+    h2 { margin-top: 48px; }
+    .card { padding: 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">Steal the Line · Backend v1</p>
+  <h1>Backend design</h1>
+  <p class="lede">One Node service in front of one Postgres database. It serves the React app and a small JSON API for lines, collections and reactions.</p>
+  <nav class="toc">
+    <a href="#arch">Architecture</a><a href="#stack">Stack</a><a href="#schema">Schema</a>
+    <a href="#api">API</a><a href="#flows">Key flows</a><a href="#rules">Rules</a><a href="#plan">Build order</a>
+  </nav>
+
+  <!-- Architecture -->
+  <h2 id="arch">Architecture</h2>
+  <p class="sub">One deployable and one origin, so the app needs no CORS setup. In development, Vite proxies <code>/api</code> to the server. In production, the server serves <code>web/dist</code> itself.</p>
+  <div class="card arch">
+    <svg viewBox="0 0 900 300" role="img" aria-label="Phone app calls Fastify API which talks to Postgres and an email provider">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#9aa0c8"/></marker>
+        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef0ff"/><stop offset="1" stop-color="#f6ecff"/></linearGradient>
+      </defs>
+      <!-- phone -->
+      <rect x="20" y="70" width="190" height="160" rx="24" fill="url(#g)"/>
+      <text x="115" y="118" text-anchor="middle" font-size="16" font-weight="500" fill="#2c3050">React web app</text>
+      <text x="115" y="142" text-anchor="middle" font-size="12" fill="#8a8fab">mobile-first PWA</text>
+      <text x="115" y="176" text-anchor="middle" font-size="12" fill="#8a8fab">src/api.js</text>
+      <text x="115" y="194" text-anchor="middle" font-size="12" fill="#8a8fab">fetch('/api/…')</text>
+      <!-- api -->
+      <rect x="330" y="50" width="240" height="200" rx="24" fill="#fff" stroke="#e4e7f6"/>
+      <text x="450" y="92" text-anchor="middle" font-size="16" font-weight="500" fill="#2c3050">Fastify server</text>
+      <text x="450" y="116" text-anchor="middle" font-size="12" fill="#8a8fab">server/index.js</text>
+      <rect x="360" y="136" width="180" height="28" rx="14" fill="#efebff"/><text x="450" y="155" text-anchor="middle" font-size="12" fill="#7c66ff">/api/* JSON routes</text>
+      <rect x="360" y="172" width="180" height="28" rx="14" fill="#efebff"/><text x="450" y="191" text-anchor="middle" font-size="12" fill="#7c66ff">session cookie auth</text>
+      <rect x="360" y="208" width="180" height="28" rx="14" fill="#eef0fd"/><text x="450" y="227" text-anchor="middle" font-size="12" fill="#8a8fab">static web/dist</text>
+      <!-- db -->
+      <rect x="690" y="40" width="190" height="120" rx="24" fill="url(#g)"/>
+      <text x="785" y="92" text-anchor="middle" font-size="16" font-weight="500" fill="#2c3050">PostgreSQL</text>
+      <text x="785" y="116" text-anchor="middle" font-size="12" fill="#8a8fab">7 tables · full-text</text>
+      <!-- email -->
+      <rect x="690" y="190" width="190" height="80" rx="24" fill="#fff" stroke="#e4e7f6"/>
+      <text x="785" y="226" text-anchor="middle" font-size="14" font-weight="500" fill="#2c3050">Email (Resend)</text>
+      <text x="785" y="248" text-anchor="middle" font-size="12" fill="#8a8fab">magic links</text>
+      <!-- arrows -->
+      <path d="M212 150 H326" stroke="#9aa0c8" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+      <text x="269" y="140" text-anchor="middle" font-size="11" fill="#8a8fab">HTTPS + cookie</text>
+      <path d="M572 110 H686" stroke="#9aa0c8" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+      <text x="629" y="100" text-anchor="middle" font-size="11" fill="#8a8fab">pg pool, SQL</text>
+      <path d="M572 220 H686" stroke="#9aa0c8" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+      <text x="629" y="210" text-anchor="middle" font-size="11" fill="#8a8fab">send link</text>
+    </svg>
+  </div>
+
+  <p class="sub" style="margin-top:20px">Folder layout:</p>
+  <pre><code>stealMyLine/
+  web/                 React + Vite (built)
+    src/api.js         the only file that talks to the backend
+  server/              Node API (next)
+    index.js           routes, auth hook, static files
+    db.js              pg Pool + visibleLines() helper
+    schema.sql         tables below
+    seed.sql           sample lines</code></pre>
+
+  <!-- Stack -->
+  <h2 id="stack">Stack</h2>
+  <p class="sub">Small and well documented. Nothing here needs a second service to run.</p>
+  <div class="stack">
+    <div class="card"><span class="eyebrow">Runtime</span><b>Node 22 + Fastify</b><p>Fast, small, JSON-schema validation built in, and plugins for cookies, rate limits and static files.</p></div>
+    <div class="card"><span class="eyebrow">Database</span><b>PostgreSQL</b><p>Relations, unique constraints, arrays for tags and built-in full-text search.</p></div>
+    <div class="card"><span class="eyebrow">Queries</span><b><code>pg</code> + plain SQL</b><p>Seven tables don't need an ORM, and plain SQL is easy to read and debug.</p></div>
+    <div class="card"><span class="eyebrow">Auth</span><b>Magic link + cookie</b><p>No passwords to store. The session lives in an httpOnly, SameSite=Lax cookie.</p></div>
+    <div class="card"><span class="eyebrow">Hosting</span><b>Render / Fly / Railway</b><p>One web service plus managed Postgres, on the cheapest paid tiers.</p></div>
+  </div>
+
+  <!-- Schema -->
+  <h2 id="schema">Schema</h2>
+  <p class="sub">Seven tables. A line row is never copied: collections store references to it, so the original author always stays attached.</p>
+
+  <div class="grid">
+    <div class="card tbl">
+      <header><b>users</b><span>who you are</span></header>
+      <ul>
+        <li><span class="k pk">PK</span>id<span class="t">bigserial</span></li>
+        <li><span class="k uq">UQ</span>email<span class="t">text</span></li>
+        <li><span class="k uq">UQ</span>username<span class="t">text</span></li>
+        <li>display_name<span class="t">text?</span></li>
+        <li>created_at<span class="t">timestamptz</span></li>
+      </ul>
+      <p class="note">Pseudonymous by default. Signup creates a "Saved" collection.</p>
+    </div>
+
+    <div class="card tbl">
+      <header><b>sessions</b><span>login state</span></header>
+      <ul>
+        <li><span class="k pk">PK</span>token<span class="t">text</span></li>
+        <li><span class="k fk">FK</span>user_id<span class="t">→ users</span></li>
+        <li>expires_at<span class="t">timestamptz</span></li>
+      </ul>
+      <p class="note">Random 32-byte token. Also holds short-lived magic-link tokens, marked with <code>kind</code>.</p>
+    </div>
+
+    <div class="card tbl">
+      <header><b>lines</b><span>the content</span></header>
+      <ul>
+        <li><span class="k pk">PK</span>id<span class="t">bigserial</span></li>
+        <li><span class="k fk">FK</span>author_id<span class="t">→ users</span></li>
+        <li>text<span class="t">text · 1–280</span></li>
+        <li>type<span class="t">question|compliment|joke|poetry|…</span></li>
+        <li>feelings<span class="t">text[]</span></li>
+        <li>audiences<span class="t">text[]</span></li>
+        <li>origin<span class="t">original|adapted|found</span></li>
+        <li>visibility<span class="t">private|public</span></li>
+        <li>hidden<span class="t">bool</span></li>
+        <li>created_at · deleted_at<span class="t">timestamptz</span></li>
+        <li>search<span class="t">tsvector (generated)</span></li>
+      </ul>
+      <p class="note"><code>feelings</code> answers "Make them…" and <code>audiences</code> answers "Talking to…" (GIN indexes). <code>type</code> answers the Type filter.</p>
+    </div>
+
+    <div class="card tbl">
+      <header><b>collections</b><span>boards</span></header>
+      <ul>
+        <li><span class="k pk">PK</span>id<span class="t">bigserial</span></li>
+        <li><span class="k fk">FK</span>owner_id<span class="t">→ users</span></li>
+        <li>name<span class="t">text</span></li>
+        <li>created_at<span class="t">timestamptz</span></li>
+      </ul>
+      <p class="note">Unique on <code>(owner_id, name)</code>. Private to the owner in v1.</p>
+    </div>
+
+    <div class="card tbl">
+      <header><b>collection_items</b><span>board ↔ line</span></header>
+      <ul>
+        <li><span class="k pk">PK</span><span class="k fk">FK</span>collection_id<span class="t">→ collections</span></li>
+        <li><span class="k pk">PK</span><span class="k fk">FK</span>line_id<span class="t">→ lines</span></li>
+        <li>added_at<span class="t">timestamptz</span></li>
+      </ul>
+      <p class="note">The composite primary key stops the same line being added to one board twice. Your own lines and other people's go in the same way.</p>
+    </div>
+
+    <div class="card tbl">
+      <header><b>reactions</b><span>"how did it go?"</span></header>
+      <ul>
+        <li><span class="k pk">PK</span><span class="k fk">FK</span>user_id<span class="t">→ users</span></li>
+        <li><span class="k pk">PK</span><span class="k fk">FK</span>line_id<span class="t">→ lines</span></li>
+        <li>reaction<span class="t">laughed|blushed|think|meh|nope</span></li>
+        <li>created_at<span class="t">timestamptz</span></li>
+      </ul>
+      <p class="note">One reaction per person per line. Changing it overwrites the old one. The emoji counts on each card come from this table.</p>
+    </div>
+
+    <div class="card tbl">
+      <header><b>reports</b><span>moderation</span></header>
+      <ul>
+        <li><span class="k pk">PK</span>id<span class="t">bigserial</span></li>
+        <li><span class="k fk">FK</span>reporter_id<span class="t">→ users</span></li>
+        <li><span class="k fk">FK</span>line_id<span class="t">→ lines</span></li>
+        <li>reason<span class="t">text</span></li>
+        <li>created_at<span class="t">timestamptz</span></li>
+      </ul>
+      <p class="note">Unique on <code>(reporter_id, line_id)</code>. Three reports set <code>lines.hidden = true</code>.</p>
+    </div>
+  </div>
+
+  <div class="card rels">
+    <h3>Relationships</h3>
+    <div><span class="mono">users 1—n lines</span> · each line has exactly one author</div>
+    <div><span class="mono">users 1—n collections</span> · boards belong to one person</div>
+    <div><span class="mono">collections n—n lines</span> · through <code>collection_items</code></div>
+    <div><span class="mono">users n—n lines</span> · through <code>reactions</code>, at most one each</div>
+    <div><span class="mono">users n—n lines</span> · through <code>reports</code>, at most one each</div>
+  </div>
+
+  <details class="card" style="margin-top:14px">
+    <summary style="cursor:pointer;font-weight:500">schema.sql</summary>
+<pre><code>create table users (
+  id bigserial primary key,
+  email text unique not null,
+  username text unique not null,
+  display_name text,
+  created_at timestamptz not null default now()
+);
+
+create table sessions (
+  token text primary key,
+  user_id bigint not null references users on delete cascade,
+  kind text not null default 'session' check (kind in ('session','magic')),
+  expires_at timestamptz not null
+);
+
+create table lines (
+  id bigserial primary key,
+  author_id bigint not null references users,
+  text text not null check (length(text) between 1 and 280),
+  type text,
+  feelings text[] not null default '{}',
+  audiences text[] not null default '{}',
+  origin text not null default 'original' check (origin in ('original','adapted','found')),
+  visibility text not null default 'private' check (visibility in ('private','public')),
+  hidden boolean not null default false,
+  created_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  search tsvector generated always as (to_tsvector('english', text)) stored
+);
+create index lines_search on lines using gin (search);
+create index lines_feelings on lines using gin (feelings);
+create index lines_audiences on lines using gin (audiences);
+create index lines_type on lines (type);
+create index lines_author on lines (author_id);
+create index lines_public on lines (created_at desc)
+  where visibility = 'public' and not hidden and deleted_at is null;
+
+create table collections (
+  id bigserial primary key,
+  owner_id bigint not null references users on delete cascade,
+  name text not null,
+  created_at timestamptz not null default now(),
+  unique (owner_id, name)
+);
+
+create table collection_items (
+  collection_id bigint references collections on delete cascade,
+  line_id bigint references lines on delete cascade,
+  added_at timestamptz not null default now(),
+  primary key (collection_id, line_id)
+);
+
+create table reactions (
+  user_id bigint references users on delete cascade,
+  line_id bigint references lines on delete cascade,
+  reaction text not null check (reaction in ('laughed','blushed','think','meh','nope')),
+  created_at timestamptz not null default now(),
+  primary key (user_id, line_id)
+);
+create index reactions_line on reactions (line_id);
+
+create table reports (
+  id bigserial primary key,
+  reporter_id bigint not null references users,
+  line_id bigint not null references lines,
+  reason text not null,
+  created_at timestamptz not null default now(),
+  unique (reporter_id, line_id)
+);</code></pre>
+  </details>
+
+  <!-- API -->
+  <h2 id="api">API</h2>
+  <p class="sub">All routes live under <code>/api</code>. Reads of public lines work without signing in, and everything else needs the session cookie. The right-hand column names the matching function in <code>web/src/api.js</code>.</p>
+  <div class="card scroll-x">
+    <table class="api">
+      <thead><tr><th>Method</th><th>Path</th><th>Frontend</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="3">Auth</td></tr>
+        <tr><td><span class="m POST">POST</span></td><td>/auth/link {email}</td><td>login screen (todo)</td></tr>
+        <tr><td><span class="m GET">GET</span></td><td>/auth/callback?token=</td><td>sets the cookie, then redirects to /</td></tr>
+        <tr><td><span class="m POST">POST</span></td><td>/auth/logout</td><td>—</td></tr>
+        <tr><td><span class="m GET">GET</span></td><td>/me</td><td><code>me</code></td></tr>
+
+        <tr class="group"><td colspan="3">Lines</td></tr>
+        <tr><td><span class="m GET">GET</span></td><td>/lines/random?exclude=&amp;feel=&amp;who=&amp;type=</td><td><code>randomLine</code>: home card plus filter dock</td></tr>
+        <tr><td><span class="m GET">GET</span></td><td>/lines?q=&amp;feel=&amp;cursor=</td><td><code>searchLines</code>: Discover</td></tr>
+        <tr><td><span class="m POST">POST</span></td><td>/lines {text,type,visibility}</td><td><code>createLine</code></td></tr>
+        <tr><td><span class="m PATCH">PATCH</span></td><td>/lines/:id</td><td>edit (todo)</td></tr>
+        <tr><td><span class="m DELETE">DELETE</span></td><td>/lines/:id</td><td>soft delete (sets <code>deleted_at</code>)</td></tr>
+        <tr><td><span class="m GET">GET</span></td><td>/users/:handle/lines</td><td><code>userLines</code>: a profile's lines (yours include private ones)</td></tr>
+        <tr><td><span class="m GET">GET</span></td><td>/users/:handle/stats</td><td><code>userStats</code>: counts of lines, saves received and reactions, plus the "Good at" breakdown</td></tr>
+
+        <tr class="group"><td colspan="3">Collections</td></tr>
+        <tr><td><span class="m GET">GET</span></td><td>/collections</td><td><code>collections</code>: boards with line previews</td></tr>
+        <tr><td><span class="m POST">POST</span></td><td>/collections {name}</td><td><code>createCollection</code></td></tr>
+        <tr><td><span class="m PUT">PUT</span></td><td>/collections/:id/items/:lineId</td><td><code>toggleInCollection(on)</code>; swiping right uses this too</td></tr>
+        <tr><td><span class="m DELETE">DELETE</span></td><td>/collections/:id/items/:lineId</td><td><code>toggleInCollection(off)</code></td></tr>
+
+        <tr class="group"><td colspan="3">Reactions &amp; reports</td></tr>
+        <tr><td><span class="m PUT">PUT</span></td><td>/lines/:id/reaction {reaction}</td><td><code>react</code>, returns the new counts</td></tr>
+        <tr><td><span class="m DELETE">DELETE</span></td><td>/lines/:id/reaction</td><td><code>react(null)</code></td></tr>
+        <tr><td><span class="m POST">POST</span></td><td>/lines/:id/report {reason}</td><td>report (todo)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="sub" style="margin-top:20px">Every line comes back in the same shape:</p>
+  <pre><code>{
+  "id": 3,
+  "text": "Grandpa, what's something you did at my age that you never told Mom about?",
+  "by": "riya",
+  "type": "Question",
+  "feel": ["Open up", "Laugh"],
+  "who": ["Elders", "Family"],
+  "visibility": "public",
+  "counts": { "laughed": 38, "think": 19, "meh": 4, "nope": 2 },
+  "myReaction": "laughed"
+}</code></pre>
+
+  <!-- Flows -->
+  <h2 id="flows">Key flows</h2>
+  <p class="sub">The three things people do most often, step by step.</p>
+  <div class="grid">
+    <div class="card flow">
+      <h3>Home card with filters</h3>
+      <ol>
+        <li>The app calls <code>GET /lines/random</code> with the ids already seen plus the chosen "make them", "talking to" and "type" values.</li>
+        <li>The server keeps only public, non-hidden, non-deleted lines, then applies <code>feelings @&gt; {feel}</code>, <code>audiences @&gt; {who}</code> and <code>type = $type</code>.</li>
+        <li>It picks one at random, excluding seen ids, and starts again from the full set once the pool runs out.</li>
+        <li>The response includes the reaction counts and <code>myReaction</code>. An empty response means "Nothing for that combo yet".</li>
+      </ol>
+    </div>
+    <div class="card flow">
+      <h3>Swipe right / Save</h3>
+      <ol>
+        <li>A swipe right sends <code>PUT /collections/{saved}/items/:id</code>.</li>
+        <li>The server checks that the person owns the collection and can see the line.</li>
+        <li>The insert uses <code>on conflict do nothing</code>, so saving twice is harmless.</li>
+        <li>The bookmark button opens the board picker, and each toggle is one PUT or DELETE.</li>
+      </ol>
+    </div>
+    <div class="card flow">
+      <h3>Emoji reaction</h3>
+      <ol>
+        <li>Choosing 😂 sends <code>PUT /lines/:id/reaction {reaction:"laughed"}</code>.</li>
+        <li>An upsert on <code>(user_id, line_id)</code> replaces any earlier reaction.</li>
+        <li>The server recounts the reactions for that line and returns them.</li>
+        <li>The card updates its counts without reloading.</li>
+      </ol>
+    </div>
+  </div>
+
+  <pre><code>-- random pick (one helper builds the visibility part for every query)
+select l.*, u.username as by
+from lines l join users u on u.id = l.author_id
+where l.visibility = 'public' and not l.hidden and l.deleted_at is null
+  and ($feel::text is null or l.feelings @> array[$feel])
+  and ($who::text  is null or l.audiences @> array[$who])
+  and ($type::text is null or l.type = $type)
+  and l.id <> all($exclude::bigint[])
+order by random() limit 1;
+-- ponytail: order by random() scans every match; switch to tablesample past ~100k lines
+
+-- counts for a card
+select reaction, count(*) from reactions where line_id = $1 group by reaction;
+
+-- profile stats: saves by other people, plus the reaction split across my lines
+select count(*) from collection_items ci
+  join lines l on l.id = ci.line_id join collections c on c.id = ci.collection_id
+  where l.author_id = $me and c.owner_id <> $me;
+select r.reaction, count(*) from reactions r join lines l on l.id = r.line_id
+  where l.author_id = $me group by r.reaction;</code></pre>
+
+  <!-- Rules -->
+  <h2 id="rules">Rules that must hold</h2>
+  <div class="card rules">
+    <ul>
+      <li><b>Private stays private.</b> Every read of <code>lines</code> goes through one <code>visibleLines(me)</code> SQL helper that applies <code>visibility='public' or author_id=$me</code>. Private lines never appear in random picks, search or other people's boards.</li>
+      <li><b>Ownership.</b> Collection writes check <code>owner_id = me</code>, and line edits and deletes check <code>author_id = me</code>. A failed check returns 404, not 403, so the response doesn't reveal that the item exists.</li>
+      <li><b>Saving needs visibility.</b> You can only add a line you can see to a board. If a public line later turns private, it drops out of other people's boards the next time they load.</li>
+      <li><b>No duplicates.</b> Composite primary keys block duplicate saves, duplicate reactions and duplicate reports.</li>
+      <li><b>Validation.</b> Fastify JSON schemas check every request body. Text must be 1 to 280 characters, and reaction, type, feeling and audience must come from fixed lists.</li>
+      <li><b>Rate limits.</b> <code>@fastify/rate-limit</code> allows 20 new lines per hour, 120 writes per minute and 5 magic-link emails per hour per email address.</li>
+      <li><b>Moderation v1.</b> Three reports hide a line from public views. Review happens by hand in SQL until an admin screen is worth building.</li>
+      <li><b>Session cookie.</b> httpOnly, Secure and SameSite=Lax, valid for 30 days. Logout deletes the session row.</li>
+    </ul>
+  </div>
+
+  <!-- Plan -->
+  <h2 id="plan">Build order</h2>
+  <p class="sub">Each step leaves the app working. Step 1 already puts real data behind the home screen.</p>
+  <div class="phases">
+    <div class="card"><div class="n">1</div><h3>Read path</h3><p><code>schema.sql</code>, the seed data, <code>GET /lines/random</code> and <code>GET /lines</code>.</p></div>
+    <div class="card"><div class="n">2</div><h3>Auth</h3><p>Magic link, sessions, <code>/me</code>, and a default "Saved" board on signup.</p></div>
+    <div class="card"><div class="n">3</div><h3>Write path</h3><p>Creating lines, collections and collection items.</p></div>
+    <div class="card"><div class="n">4</div><h3>Reactions</h3><p>The reaction upsert and counts on every line response.</p></div>
+    <div class="card"><div class="n">5</div><h3>Ship</h3><p>Reports, rate limits, then deploy to one service with managed Postgres.</p></div>
+  </div>
+
+  <h2>Left out of v1</h2>
+  <p class="sub">Each of these can be added later without changing the tables above.</p>
+  <div class="skip">
+    <span>Votes</span><span>Follows</span><span>Comments</span><span>Notifications</span>
+    <span>Public boards</span><span>Image uploads</span><span>AI suggestions</span><span>Admin UI</span>
+  </div>
+
+</div>
+</body>
+</html>
