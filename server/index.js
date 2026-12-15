@@ -1,11 +1,15 @@
 // Steal the Line API. Browsing is open; anything that writes needs a logged-in user.
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
+import fastifyCors from '@fastify/cors'
 import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { db, hashPassword, checkPassword } from './db.js'
 
 export const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
+
+// Only needed when the web app is hosted on another domain: CORS_ORIGIN=https://my-frontend.app (comma-separated)
+if (process.env.CORS_ORIGIN) app.register(fastifyCors, { origin: process.env.CORS_ORIGIN.split(','), methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] })
 
 app.get('/health', async () => {
   return {

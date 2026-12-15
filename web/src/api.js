@@ -1,7 +1,7 @@
 // Thin client for the Fastify API in server/. Browsing works logged out;
 // writes send the session token and fail with 401 until the user logs in.
 
-const API_URL = import.meta.env.VITE_API_URL || ''
+const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '') // no trailing slash, or paths become //api
 
 const TOKEN = 'stl-token'
 const getToken = () => { try { return localStorage.getItem(TOKEN) } catch { return null } }
