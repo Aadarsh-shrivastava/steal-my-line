@@ -2,7 +2,7 @@
   "name": "steal-my-line",
   "private": true,
   "scripts": {
-    "build": "npm install --prefix server",
+    "build": "npm ci --prefix server && npm ci --prefix web --include=dev && npm run build --prefix web",
     "start": "npm start --prefix server"
   }
 }

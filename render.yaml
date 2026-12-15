@@ -1,9 +1,9 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
+# One service: builds web/ and serves it plus the API from server/.
 services:
   - type: web
-    name: steal-my-line-api
+    name: steal-my-line
     runtime: node
-    rootDir: server
-    buildCommand: npm install
+    buildCommand: npm run build
     startCommand: npm start
     healthCheckPath: /health

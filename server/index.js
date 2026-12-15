@@ -1,5 +1,7 @@
 // Steal the Line API. Browsing is open; anything that writes needs a logged-in user.
 import Fastify from 'fastify'
+import fastifyStatic from '@fastify/static'
+import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { db, hashPassword, checkPassword } from './db.js'
 
@@ -223,6 +225,15 @@ app.delete('/api/collections/:id/items/:lineId', async req => {
   })
   return { ok: true }
 })
+
+// Serve the built web app (web/dist) from the same origin; any non-API path falls back to index.html
+const dist = new URL('../web/dist/', import.meta.url).pathname
+if (existsSync(dist)) {
+  app.register(fastifyStatic, { root: dist })
+  app.setNotFoundHandler((req, reply) => req.url.startsWith('/api')
+    ? reply.code(404).send({ message: 'Not found' })
+    : reply.sendFile('index.html'))
+}
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT) || 3000
