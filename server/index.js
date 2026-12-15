@@ -5,6 +5,12 @@ import { db, hashPassword, checkPassword } from './db.js'
 
 export const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
 
+app.get('/health', async () => {
+  return {
+    status: 'ok',
+  }
+})
+
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 const sql = text => { const s = db.prepare(text); s.setAllowUnknownNamedParameters(true); return s }
 const tx = fn => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e } }
@@ -219,5 +225,9 @@ app.delete('/api/collections/:id/items/:lineId', async req => {
 })
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' })
+  const port = Number(process.env.PORT) || 3000
+  await app.listen({
+    port,
+    host: '0.0.0.0',
+  })
 }
