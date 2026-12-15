@@ -1,6 +1,8 @@
 // Thin client for the Fastify API in server/. Browsing works logged out;
 // writes send the session token and fail with 401 until the user logs in.
 
+const API_URL = import.meta.env.VITE_API_URL || ''
+
 const TOKEN = 'stl-token'
 const getToken = () => { try { return localStorage.getItem(TOKEN) } catch { return null } }
 const setToken = t => {
@@ -9,7 +11,7 @@ const setToken = t => {
 
 async function call(method, path, body) {
   const token = getToken()
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${API_URL}/api${path}`, {
     method,
     headers: { ...(body !== undefined && { 'content-type': 'application/json' }), ...(token && { authorization: `Bearer ${token}` }) },
     body: body === undefined ? undefined : JSON.stringify(body),
