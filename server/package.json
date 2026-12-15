@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "npm install",
     "dev": "node --watch --disable-warning=ExperimentalWarning index.js",
     "start": "node --disable-warning=ExperimentalWarning index.js",
     "test": "node --disable-warning=ExperimentalWarning test.js"
