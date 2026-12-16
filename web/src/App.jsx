@@ -26,13 +26,31 @@ export default function App() {
   const [saving, setSaving] = useState(null) // line being filed into a collection
   const [cols, setCols] = useState([])
   const [user, setUser] = useState(null)
-  const [authing, setAuthing] = useState(false)
+  const [toast, setToast] = useState(null)
+  const askLogin = () => setScreen(s => s.name === 'auth' ? s : { name: 'auth', from: s })
   const refresh = () => api.collections().then(setCols)
-  useEffect(() => { api.me().then(setUser).catch(() => setUser(null)) }, [])
+  useEffect(() => { api.me().then(setUser).catch(e => setToast(e.message)) }, [])
   useEffect(() => { if (user) refresh() }, [user])
 
+  // Any failed API call nobody caught ends up here, so errors are never silent
+  useEffect(() => {
+    const onError = e => {
+      if (!(e.reason instanceof Error)) return
+      e.preventDefault()
+      if (e.reason.status === 401) { setUser(null); askLogin() }
+      setToast(e.reason.message)
+    }
+    window.addEventListener('unhandledrejection', onError)
+    return () => window.removeEventListener('unhandledrejection', onError)
+  }, [])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 5000)
+    return () => clearTimeout(t)
+  }, [toast])
+
   const go = (name, extra) => setScreen({ name, ...extra })
-  const askLogin = () => setAuthing(true)
+  const loggedIn = u => { setUser(u); setScreen(s => s.from || { name: 'home' }) }
   const openUser = by => by === user?.handle ? go('profile') : go('profile', { by, from: screen })
   const back = () => screen.from ? setScreen(screen.from) : go(screen.name === 'add' ? 'profile' : 'home')
   const logout = async () => { await api.logout(); setUser(null); setCols([]); go('home') }
@@ -49,7 +67,7 @@ export default function App() {
           ? <button className="logo" onClick={() => go('home')}><Logo />STEAL THE LINE</button>
           : <button className="icon-btn" onClick={back} aria-label="Back">{Icon.back}</button>}
         <div className="head-actions">
-          {!ownProfile && (user
+          {!ownProfile && screen.name !== 'auth' && (user
             ? <button className="avatar" onClick={() => go('profile')} aria-label="Profile">{user.handle[0].toUpperCase()}</button>
             : <button className="login" onClick={askLogin}>Log in</button>)}
         </div>
@@ -61,8 +79,9 @@ export default function App() {
         {screen.name === 'collection' && <Collection key={screen.id} {...props} id={screen.id} />}
         {screen.name === 'add' && <Add {...props} line={screen.line} />}
         {screen.name === 'line' && <Line key={screen.id} {...props} id={screen.id} />}
+        {screen.name === 'auth' && <Auth done={loggedIn} />}
       </main>
-      {authing && <AuthSheet close={() => setAuthing(false)} done={u => { setUser(u); setAuthing(false) }} />}
+      {toast && <div className="toast" role="alert" onClick={() => setToast(null)}>{toast}</div>}
       {saving && <SaveSheet line={saving} cols={cols} refresh={refresh} close={() => setSaving(null)} />}
     </div>
   )
@@ -93,25 +112,40 @@ const filterDefs = {
 }
 
 function Home({ go, cols, refresh, onSave, openUser, openLine, user, askLogin }) {
-  const [line, setLine] = useState(null)
+  const [line, setLine] = useState(undefined) // undefined = loading, null = nothing matches
+  const [failed, setFailed] = useState(null)
   const [reaction, setReaction] = useState(null)
   const [counts, setCounts] = useState({})
   const [reacting, setReacting] = useState(false)
   const [filters, setFilters] = useState({ feel: null, who: null, type: null })
   const [picking, setPicking] = useState(false)
-  const seen = useRef([])
+  // Feed pages are queued here; the next page loads in the background before the queue runs dry
+  const feed = useRef({ queue: [], cursor: null, end: false, loading: null })
 
-  const next = async (f = filters) => {
-    const l = await api.randomLine(seen.current, f)
+  const fill = f => feed.current.loading ||= api.feed({ cursor: feed.current.cursor, ...f })
+    .then(r => { feed.current.queue.push(...r.lines); feed.current.cursor = r.next; feed.current.end = !r.next })
+    .finally(() => { feed.current.loading = null })
+
+  const next = async (f = filters, reset = false) => {
+    const q = feed.current
+    try {
+      if (reset) Object.assign(q, { queue: [], cursor: null, end: false })
+      if (!q.queue.length && q.end) Object.assign(q, { cursor: null, end: false }) // reached the end: start a fresh session
+      if (!q.queue.length) await fill(f)
+      else if (q.queue.length < 5 && !q.end) fill(f).catch(() => {})
+      setFailed(null)
+    } catch (e) { setFailed(e.message); return }
+    const l = q.queue.shift() || null
     setLine(l); setReacting(false)
     if (!l) return
-    seen.current = seen.current.length >= 50 ? [l.id] : [...seen.current, l.id]
     setReaction(l.mine); setCounts(l.counts)
+    if (user) api.interact(l.id, 'impressed').catch(() => {}) // feed history; failures don't matter
   }
   useEffect(() => { next() }, [])
-  const applyFilters = f => { setFilters(f); setPicking(false); next(f) }
+  const applyFilters = f => { setFilters(f); setPicking(false); next(f, true) }
 
   const swiped = async dir => {
+    if (dir < 0 && user) api.interact(line.id, 'rejected').catch(() => {})
     if (dir > 0 && !user) askLogin()
     else if (dir > 0) {
       const box = cols.find(c => c.name === 'Saved') || cols[0] || await api.createCollection('Saved')
@@ -138,6 +172,13 @@ function Home({ go, cols, refresh, onSave, openUser, openLine, user, askLogin })
   )
   const sheet = picking && <FilterSheet value={filters} apply={applyFilters} close={() => setPicking(false)} />
 
+  if (failed) return (
+    <section className="home">
+      <div className="home-body"><p className="empty">{failed}<br /><button className="link" onClick={() => next(filters, true)}>Try again</button></p></div>
+      {dock}{sheet}
+    </section>
+  )
+  if (line === undefined) return <section className="home"><div className="home-body" />{dock}{sheet}</section>
   if (!line) return (
     <section className="home">
       <div className="home-body"><p className="empty">{active ? <>Nothing for that combo yet.<br />Try loosening a filter.</> : <>No lines yet.<br />Add the first one from your profile.</>}</p></div>
@@ -273,10 +314,7 @@ function Profile({ go, cols, onSave, refresh, openUser, openLine, user, screen, 
   const [p, setP] = useState(null)
   const load = () => api.profile(handle).then(setP)
   useEffect(() => { load() }, [handle])
-  const newCol = async () => {
-    const name = prompt('Collection name')?.trim()
-    if (name) { await api.createCollection(name); refresh() }
-  }
+  const [creating, setCreating] = useState(false)
   const flip = async l => { await api.updateLine(l.id, { visibility: l.visibility === 'public' ? 'private' : 'public' }); load() }
   if (!p) return null
   const { stats } = p
@@ -297,7 +335,7 @@ function Profile({ go, cols, onSave, refresh, openUser, openLine, user, screen, 
       {stats.reactions > 0 && <GoodAt breakdown={stats.breakdown} total={stats.reactions} />}
 
       {(!by || boards.length > 0) && <>
-        <div className="section-head"><h2>Collections</h2>{!by && <button className="link" onClick={newCol}>+ New</button>}</div>
+        <div className="section-head"><h2>Collections</h2>{!by && <button className="link" onClick={() => setCreating(true)}>+ New</button>}</div>
         <div className="boards">
           {boards.map(c => (
             <button key={c.id} className="board" onClick={() => go('collection', { id: c.id, from: screen })}>
@@ -312,6 +350,7 @@ function Profile({ go, cols, onSave, refresh, openUser, openLine, user, screen, 
       {p.lines.map(l => <LineCard key={l.id} line={l} openUser={openUser} onOpen={() => openLine(l)} cols={cols} onSave={onSave} onVisibility={!by ? () => flip(l) : null} />)}
       {!p.lines.length && <p className="empty">Nothing written yet.</p>}
       {!by && <button className="fab" onClick={() => go('add')} aria-label="Add a line">{Icon.plus}</button>}
+      {creating && <NewCollectionSheet close={() => setCreating(false)} created={() => { setCreating(false); refresh() }} />}
     </section>
   )
 }
@@ -421,33 +460,116 @@ function Line({ id, go, back, screen, cols, user, askLogin, onSave, openUser }) 
   )
 }
 
-/* Only shown when someone tries to save, react or write */
-function AuthSheet({ close, done }) {
+/* Log in / sign up page. Shown when someone tries to save, react or write */
+const handleRule = /^[A-Za-z0-9._-]{3,20}$/
+
+function Auth({ done }) {
   const [mode, setMode] = useState('login')
   const [handle, setHandle] = useState('')
   const [password, setPassword] = useState('')
-  const [err, setErr] = useState('')
-  const submit = async e => {
-    e.preventDefault(); setErr('')
+  const [show, setShow] = useState(false)
+  const [errors, setErrors] = useState({}) // { handle, password, form }
+  const [busy, setBusy] = useState(false)
+  const signup = mode === 'signup'
+
+  const validate = h => {
+    const e = {}
+    if (!h) e.handle = 'Enter your handle.'
+    else if (!handleRule.test(h)) e.handle = 'Handles are 3–20 characters: letters, numbers, dots, dashes or underscores. No spaces.'
+    if (!password) e.password = 'Enter your password.'
+    else if (signup && password.length < 6) e.password = 'Use at least 6 characters.'
+    return e
+  }
+  const submit = async ev => {
+    ev.preventDefault()
     const h = handle.trim().replace(/^@/, '')
-    if (!/^[A-Za-z0-9._-]{3,20}$/.test(h)) return setErr('Handle: 3–20 letters, numbers, dots, dashes or underscores. No spaces or @.')
-    if (password.length < 6) return setErr('Password needs at least 6 characters.')
+    const e = validate(h)
+    setErrors(e)
+    if (Object.keys(e).length) return
+    setBusy(true)
     try { done(await api.login(mode, h, password)) }
-    catch (x) { setErr(x.message) }
+    catch (x) { setErrors(x.field ? { [x.field]: x.message } : { form: x.message }); setBusy(false) }
+  }
+  const edit = (set, key) => e => { set(e.target.value); setErrors(errs => ({ ...errs, [key]: null, form: null })) }
+  const switchMode = () => { setMode(signup ? 'login' : 'signup'); setErrors({}) }
+
+  return (
+    <section className="auth-page">
+      <Logo />
+      <h1>{signup ? 'Join Steal the Line' : 'Welcome back'}</h1>
+      <p className="sub">{signup ? 'Browsing stays free. An account lets you save, react and write your own lines.' : 'Log in to save lines, react and write your own.'}</p>
+
+      <form onSubmit={submit} noValidate>
+        {errors.form && <p className="banner" role="alert">{errors.form}</p>}
+
+        <div className="field">
+          <label htmlFor="handle">Handle</label>
+          <div className={`input ${errors.handle ? 'bad' : ''}`}>
+            <i>@</i>
+            <input id="handle" value={handle} onChange={edit(setHandle, 'handle')} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              aria-invalid={!!errors.handle} aria-describedby="handle-msg" autoFocus />
+          </div>
+          {errors.handle
+            ? <small id="handle-msg" className="msg bad">{errors.handle}</small>
+            : signup && <small id="handle-msg" className="msg">3–20 letters, numbers, dots, dashes or underscores.</small>}
+        </div>
+
+        <div className="field">
+          <label htmlFor="password">Password</label>
+          <div className={`input ${errors.password ? 'bad' : ''}`}>
+            <input id="password" type={show ? 'text' : 'password'} value={password} onChange={edit(setPassword, 'password')}
+              autoComplete={signup ? 'new-password' : 'current-password'} aria-invalid={!!errors.password} aria-describedby="password-msg" />
+            <button type="button" className="peek" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>
+          </div>
+          {errors.password
+            ? <small id="password-msg" className="msg bad">{errors.password}</small>
+            : signup && <small id="password-msg" className="msg">At least 6 characters.</small>}
+        </div>
+
+        <button className="btn primary full" disabled={busy}>
+          {busy ? (signup ? 'Creating your account…' : 'Logging in…') : (signup ? 'Create account' : 'Log in')}
+        </button>
+      </form>
+
+      <p className="switch">
+        {signup ? 'Already have an account?' : 'New here?'} <button className="link" onClick={switchMode}>{signup ? 'Log in' : 'Create an account'}</button>
+      </p>
+    </section>
+  )
+}
+
+function NewCollectionSheet({ close, created }) {
+  const [name, setName] = useState('')
+  const [visibility, setVisibility] = useState('private')
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async e => {
+    e.preventDefault()
+    if (!name.trim()) return setErr('Give it a name.')
+    setBusy(true)
+    try { await api.createCollection(name.trim(), visibility); created() }
+    catch (x) { setErr(x.message); setBusy(false) }
   }
   return (
     <div className="scrim" onClick={close}>
-      <form className="sheet auth" onClick={e => e.stopPropagation()} onSubmit={submit}>
+      <form className="sheet" onClick={e => e.stopPropagation()} onSubmit={submit} noValidate>
         <div className="grip" />
-        <h2>{mode === 'login' ? 'Log in to save' : 'Make an account'}</h2>
-        <p className="hint">Browsing is free. You only need an account to save, react or write.</p>
-        <input value={handle} onChange={e => setHandle(e.target.value)} placeholder="Handle" autoCapitalize="none" autoComplete="username" autoFocus />
-        <input value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
-        {err && <p className="error">{err}</p>}
-        <button className="btn primary full" disabled={!handle.trim() || !password}>{mode === 'login' ? 'Log in' : 'Sign up'}</button>
-        <button type="button" className="link switch" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr('') }}>
-          {mode === 'login' ? 'New here? Make an account' : 'Have an account? Log in'}
-        </button>
+        <h2>New collection</h2>
+        <div className={`input ${err ? 'bad' : ''}`}>
+          <input value={name} onChange={e => { setName(e.target.value); setErr(null) }} placeholder="e.g. First dates, Work icebreakers" maxLength={60} autoFocus aria-label="Collection name" />
+        </div>
+        {err && <small className="msg bad" role="alert">{err}</small>}
+        <div className="row sheet-row-toggle">
+          <span className="hint">Who can see it</span>
+          <div className="toggle">
+            {[['private', 'Just me'], ['public', 'Everyone']].map(([v, label]) =>
+              <button type="button" key={v} className={visibility === v ? 'on' : ''} onClick={() => setVisibility(v)}>{label}</button>)}
+          </div>
+        </div>
+        <div className="sheet-actions">
+          <button type="button" className="btn" onClick={close}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Create'}</button>
+        </div>
       </form>
     </div>
   )

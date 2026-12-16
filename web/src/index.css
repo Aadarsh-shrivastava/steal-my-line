@@ -169,13 +169,13 @@ section { animation: in .3s ease; }
 .chip.on, .chips.mini .chip.on { background: var(--violet-soft); color: var(--violet); }
 
 /* Inputs */
-.search, textarea, .sheet-new input, .auth input {
+.search, textarea, .sheet-new input {
   width: 100%; border: 1.5px solid transparent; background: var(--glass-strong); color: var(--ink);
   font: inherit; font-size: 16px; /* 16px stops iOS zoom-on-focus */ outline: none;
 }
 .search { padding: 14px 20px; border-radius: 999px; box-shadow: var(--shadow); margin-top: 8px; }
 textarea { min-height: 150px; padding: 20px; border-radius: var(--radius); font-weight: 300; font-size: 21px; line-height: 1.4; resize: none; box-shadow: var(--shadow); }
-.search:focus, textarea:focus, .sheet-new input:focus, .auth input:focus { border-color: var(--violet); }
+.search:focus, textarea:focus, .sheet-new input:focus { border-color: var(--violet); }
 ::placeholder { color: var(--muted); font-weight: 300; }
 
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 32px; }
@@ -239,12 +239,38 @@ section:has(.fab) { padding-bottom: 72px; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes up { from { transform: translateY(100%); } }
 
-/* Login */
+/* Login / sign up page */
 .login { height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--violet); background: var(--glass-strong); box-shadow: var(--shadow-sm); }
-.auth input { padding: 14px 18px; border-radius: 999px; border-color: var(--soft); margin-top: 10px; }
-.hint { font-size: 14px; font-weight: 300; color: var(--muted); margin: -6px 0 8px; }
-.error { font-size: 13px; color: #c0607e; margin-top: 10px; }
-.switch { display: block; margin: 12px auto 0; }
+.auth-page { display: flex; flex-direction: column; align-items: center; padding-top: 24px; }
+.auth-page > .mark { width: 36px; height: 36px; }
+.auth-page form { width: 100%; margin-top: 8px; }
+.field { margin-bottom: 18px; }
+.field label { display: block; font-size: 13px; font-weight: 500; color: var(--ink); margin: 0 0 8px 6px; }
+.input {
+  display: flex; align-items: center; gap: 6px; padding: 0 8px 0 20px; border-radius: 999px;
+  background: var(--glass-strong); border: 1.5px solid transparent; box-shadow: var(--shadow-sm);
+}
+.input:focus-within { border-color: var(--violet); }
+.input.bad { border-color: #e59ab2; background: #fff7fa; }
+.input i { font-style: normal; color: var(--muted); }
+.input input { flex: 1; min-width: 0; height: 52px; border: 0; background: none; outline: none; font: inherit; font-size: 16px; color: var(--ink); }
+.peek { font-size: 13px; font-weight: 500; color: var(--violet); padding: 8px 12px; border-radius: 999px; }
+.msg { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 0 6px; line-height: 1.4; }
+.msg.bad { color: #c0607e; }
+.banner { font-size: 14px; line-height: 1.4; color: #a8456a; background: #fdebf1; border-radius: 18px; padding: 12px 16px; margin-bottom: 18px; }
+.auth-page .btn.full { margin-top: 8px; }
+.btn:disabled { opacity: .6; }
+.switch { font-size: 14px; color: var(--muted); margin-top: 20px; }
+
+.hint { font-size: 14px; font-weight: 300; color: var(--muted); }
+
+/* Errors nobody else caught */
+.toast {
+  position: absolute; left: 16px; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 30;
+  padding: 14px 18px; border-radius: 20px; font-size: 14px; line-height: 1.4; color: #fff; background: #3a3f63;
+  box-shadow: 0 12px 30px rgba(40, 45, 90, .25); animation: toast-in .2s ease;
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
 /* Public / private */
 .vis.public { background: var(--violet-soft); color: var(--violet); }
@@ -262,3 +288,6 @@ section:has(.fab) { padding-bottom: 72px; }
 .react-row button span { font-size: 22px; }
 .react-row button.on { background: var(--violet-soft); color: var(--violet); }
 .action.danger { color: #c0607e; }
+.sheet-row-toggle { margin-top: 20px; }
+.sheet .input { background: var(--soft); box-shadow: none; }
+.sheet .input input { height: 48px; }

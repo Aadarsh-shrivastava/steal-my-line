@@ -2,7 +2,7 @@
 process.env.DB_FILE = ':memory:'
 process.env.NODE_ENV = 'test'
 const assert = (await import('node:assert/strict')).default
-const { app } = await import('./index.js')
+const { app } = await import('./app.js')
 
 const call = async (method, url, body, token) => {
   const r = await app.inject({ method, url, payload: body, headers: token ? { authorization: `Bearer ${token}` } : {} })
@@ -10,7 +10,7 @@ const call = async (method, url, body, token) => {
 }
 
 // Empty app still browses fine logged out
-assert.equal((await call('GET', '/api/lines/random')).body.line, null)
+assert.deepEqual((await call('GET', '/api/feed')).body, { lines: [], next: null })
 
 // Writes need a login
 assert.equal((await call('POST', '/api/lines', { text: 'hi' })).status, 401)
@@ -23,9 +23,9 @@ assert.equal((await call('POST', '/api/auth/login', { handle: 'ann', password: '
 // Private by default, visible to others once public
 const line = (await call('POST', '/api/lines', { text: 'Worst haircut. Go.', type: 'Icebreaker' }, a)).body
 assert.equal(line.visibility, 'private')
-assert.equal((await call('GET', '/api/lines/random')).body.line, null)
+assert.equal((await call('GET', '/api/feed')).body.lines.length, 0)
 await call('PATCH', `/api/lines/${line.id}`, { visibility: 'public' }, a)
-assert.equal((await call('GET', '/api/lines/random?type=Icebreaker')).body.line.by, 'ann')
+assert.equal((await call('GET', '/api/feed?type=Icebreaker')).body.lines[0].by, 'ann')
 
 // Someone else saving it bumps saves once; their Saved board starts private
 const [saved] = (await call('GET', '/api/collections', null, b)).body
@@ -53,5 +53,29 @@ assert.equal((await call('DELETE', `/api/lines/${line.id}`, null, b)).status, 40
 assert.equal((await call('DELETE', `/api/lines/${line.id}`, null, a)).status, 200)
 assert.equal((await call('GET', `/api/lines/${line.id}`)).status, 404)
 assert.equal((await call('GET', `/api/collections/${saved.id}`)).body.lines.length, 0, 'gone from boards too')
+
+// Errors are readable and point at the field
+let e = (await call('POST', '/api/auth/signup', { handle: 'a b', password: 'secret1' })).body
+assert.equal(e.field, 'handle'); assert.match(e.message, /3–20 characters/)
+e = (await call('POST', '/api/auth/signup', { handle: 'abc' })).body
+assert.equal(e.field, 'password'); assert.match(e.message, /fill in your password/)
+e = (await call('POST', '/api/auth/login', { handle: 'nobody', password: 'secret1' })).body
+assert.equal(e.field, 'handle')
+assert.equal((await call('GET', '/api/nope')).body.code, 'not_found')
+
+// Official account: created once with its lines, re-runs add nothing, password comes from env
+process.env.OFFICIAL_PASSWORD = 'official-secret'
+const { seedOfficial } = await import('./official.js')
+const firstRun = seedOfficial()
+assert.ok(firstRun.added >= 40)
+assert.equal(seedOfficial().added, 0)
+assert.equal((await call('POST', '/api/auth/login', { handle: 'stealtheline', password: 'official-secret' })).status, 200)
+assert.equal((await call('POST', '/api/auth/signup', { handle: 'StealTheLine', password: 'secret1' })).status, 409)
+assert.equal((await call('GET', '/api/users/stealtheline')).body.stats.lines, firstRun.added)
+
+
+// Password guessing gets throttled
+for (let i = 0; i < 10; i++) e = (await call('POST', '/api/auth/login', { handle: 'ann', password: 'guess' + i })).body
+assert.equal(e.code, 'rate_limited')
 
 console.log('ok')

@@ -6,10 +6,12 @@
     "build": "npm install",
     "dev": "node --watch --disable-warning=ExperimentalWarning index.js",
     "start": "node --disable-warning=ExperimentalWarning index.js",
-    "test": "node --disable-warning=ExperimentalWarning test.js"
+    "seed": "node --disable-warning=ExperimentalWarning seed.js",
+    "test": "node --disable-warning=ExperimentalWarning test.js && node --disable-warning=ExperimentalWarning test-feed.js"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
     "fastify": "^5.12.9"
   }

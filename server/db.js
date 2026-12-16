@@ -1,6 +1,5 @@
-// SQLite via Node's built-in driver. Creates and seeds the DB on first run.
+// SQLite via Node's built-in driver. Creates the schema on first run.
 import { DatabaseSync } from 'node:sqlite'
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 
 export const db = new DatabaseSync(process.env.DB_FILE || new URL('./stl.db', import.meta.url).pathname)
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
@@ -52,14 +51,31 @@ CREATE TABLE IF NOT EXISTS reactions (
   reaction TEXT NOT NULL CHECK (reaction IN ('laughed', 'blushed', 'think', 'meh', 'nope')),
   PRIMARY KEY (user_id, line_id)
 );
+
+-- Short-lived feed history only. Likes live in reactions, saves in collection_items (both permanent).
+CREATE TABLE IF NOT EXISTS user_interactions (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  line_id INTEGER NOT NULL REFERENCES lines(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('impressed', 'rejected')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (user_id, line_id, action)
+);
+CREATE INDEX IF NOT EXISTS interactions_created ON user_interactions(created_at);
+CREATE INDEX IF NOT EXISTS lines_public_created ON lines(visibility, created_at);
+
+-- Every line's tags as rows: type:Question, feel:Laugh, who:Crush
+-- ponytail: computed view, turn into an indexed table if lines reach ~100k
+CREATE VIEW IF NOT EXISTS line_tags AS
+  SELECT id AS line_id, 'type:' || type AS tag FROM lines WHERE type IS NOT NULL
+  UNION ALL SELECT l.id, 'feel:' || f.value FROM lines l, json_each(l.feel) f
+  UNION ALL SELECT l.id, 'who:' || w.value FROM lines l, json_each(l.who) w;
 `)
 
-export function hashPassword(pw) {
-  const salt = randomBytes(16).toString('hex')
-  return `${salt}:${scryptSync(pw, salt, 32).toString('hex')}`
-}
-export function checkPassword(pw, stored) {
-  if (!stored) return false
-  const [salt, hash] = stored.split(':')
-  return timingSafeEqual(scryptSync(pw, salt, 32), Buffer.from(hash, 'hex'))
+// Prepared statement that accepts named params it doesn't use, so callers can pass one shared params object
+export const sql = text => { const s = db.prepare(text); s.setAllowUnknownNamedParameters(true); return s }
+
+export function tx(fn) {
+  db.exec('BEGIN')
+  try { const r = fn(); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e }
 }
